@@ -38,4 +38,4 @@ python translate/gen_rc.py
 msbuild AudioPlaybackConnector.sln /restore /p:RestorePackagesConfig=true /p:Configuration=Release /p:Platform=x64
 ```
 
-64 位程序位于 `x64/Release/AudioPlaybackConnector64.exe`。交叉构建 ARM64 或 32 位 ARM 需要对应的 MSVC 工具，32 位 ARM 使用 Windows SDK 10.0.22621.0。
+64 位程序位于 `x64/Release/AudioPlaybackConnector64.exe`。交叉构建 ARM64 需要对应的 MSVC 工具。

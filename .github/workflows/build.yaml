@@ -6,6 +6,11 @@ on:
     tags: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_draft:
+        description: Create a Release draft for the selected tag
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,9 +31,6 @@ jobs:
           - platform: ARM64
             binary: AudioPlaybackConnectorARM64
             directory: ARM64/Release
-          - platform: ARM
-            binary: AudioPlaybackConnectorARM
-            directory: ARM/Release
     steps:
       - uses: actions/checkout@v6
         with:
@@ -55,8 +57,10 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.release_draft)
     needs: build
+    concurrency:
+      group: release-draft-${{ github.ref }}
     runs-on: windows-2022
     permissions:
       contents: write
@@ -72,5 +76,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $binaries = Get-ChildItem binaries -Filter '*.exe' -File
-          if ($binaries.Count -ne 4) { throw 'Expected four release executables.' }
-          gh release create "$env:GITHUB_REF_NAME" @($binaries.FullName) --draft --verify-tag --title "$env:GITHUB_REF_NAME"
+          if ($binaries.Count -ne 3) { throw 'Expected three release executables.' }
+          gh release create "$env:GITHUB_REF_NAME" @($binaries.FullName) --draft --verify-tag --title "$env:GITHUB_REF_NAME" --generate-notes

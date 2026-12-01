@@ -38,4 +38,4 @@ python translate/gen_rc.py
 msbuild AudioPlaybackConnector.sln /restore /p:RestorePackagesConfig=true /p:Configuration=Release /p:Platform=x64
 ```
 
-The x64 executable is at `x64/Release/AudioPlaybackConnector64.exe`. Cross-compiling for ARM64 or 32-bit ARM requires the corresponding MSVC toolset. The 32-bit ARM configuration uses Windows SDK 10.0.22621.0.
+The x64 executable is at `x64/Release/AudioPlaybackConnector64.exe`. Cross-compiling for ARM64 requires the ARM64 MSVC toolset.
