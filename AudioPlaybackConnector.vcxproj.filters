@@ -21,6 +21,9 @@
     <ClInclude Include="AudioPlaybackConnector.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="BluetoothReception.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="pch.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -33,12 +36,27 @@
     <ClInclude Include="Util.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Direct2DSvg.hpp">
+    <ClInclude Include="WindowsStartup.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PhoneAudioMute.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FnvHash.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="I18n.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="AudioPlaybackConnector.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="BluetoothReception.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="I18n.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="pch.cpp">
@@ -49,7 +67,7 @@
     <ResourceCompile Include="AudioPlaybackConnector.rc">
       <Filter>Resource Files</Filter>
     </ResourceCompile>
-    <ResourceCompile Include="translate\generated\translate.rc">
+    <ResourceCompile Include="translate\generated\catalogs.rc">
       <Filter>Resource Files</Filter>
     </ResourceCompile>
   </ItemGroup>
@@ -57,9 +75,15 @@
     <Image Include="AudioPlaybackConnector.ico">
       <Filter>Resource Files</Filter>
     </Image>
+    <Image Include="AudioPlaybackConnector.Light.ico">
+      <Filter>Resource Files</Filter>
+    </Image>
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
+    <None Include="AudioPlaybackConnector.svg">
+      <Filter>Resource Files</Filter>
+    </None>
   </ItemGroup>
   <ItemGroup>
     <Manifest Include="AudioPlaybackConnector.manifest">

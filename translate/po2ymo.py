@@ -1,45 +1,46 @@
 #!/usr/bin/env python
-import sys
-from translate.storage import po
+import argparse
+import struct
+from pathlib import Path
 
-FNV1_32_INIT = 0x811c9dc5
-FNV_32_PRIME = 0x01000193
+import polib
 
-def fnv1a_32(data, hval=FNV1_32_INIT):
+
+def fnv1a_32(data):
+    value = 0x811c9dc5
     for byte in data:
-        hval ^= byte
-        hval = (hval * FNV_32_PRIME) & 0xffffffff
-    return hval
+        value = ((value ^ byte) * 0x01000193) & 0xffffffff
+    return value
 
-def po2ymo(infile, outfile, includefuzzy=False, encoding='utf-16le'):
-    inputstore = po.pofile(infile)
 
+def po2ymo(infile, outfile):
     units = {}
-    for unit in inputstore.units:
-        if unit.istranslated() or (unit.isfuzzy() and includefuzzy and unit.target):
-            source = unit.source
-            context = unit.getcontext()
-            if context:
-                source = context + '\004' + source
-            hash = fnv1a_32(source.encode(encoding))
-            units[hash] = unit.target.encode(encoding) + bytes(2)
+    catalog = polib.pofile(str(infile), encoding="utf-8")
+    for entry in catalog.translated_entries():
+        if entry.msgid_plural:
+            raise ValueError("YMO does not support plural translations")
+        source = entry.msgid
+        if entry.msgctxt:
+            source = f"{entry.msgctxt}\x04{source}"
+        key = fnv1a_32(source.encode("utf-16le"))
+        if key in units:
+            raise ValueError(f"Duplicate translation hash for {source!r}")
+        units[key] = entry.msgstr.encode("utf-16le") + b"\x00\x00"
 
-    byteorder='little'
-    outfile.write(len(units).to_bytes(2, byteorder)) # len
+    offset = 2 + 6 * len(units)
+    if offset + sum(map(len, units.values())) > 0xffff:
+        raise ValueError("Catalog exceeds the YMO size limit")
 
-    offset = 2 + len(units) * (4 + 2)
-    for hash, data in units.items():
-        outfile.write(hash.to_bytes(4, byteorder))
-        outfile.write(offset.to_bytes(2, byteorder))
+    table = bytearray(struct.pack("<H", len(units)))
+    for key, data in units.items():
+        table.extend(struct.pack("<IH", key, offset))
         offset += len(data)
+    outfile.write_bytes(table + b"".join(units.values()))
 
-    for data in units.values():
-        outfile.write(data)
 
-if __name__ == '__main__':
-    if len(sys.argv) != 3:
-        print("uasge: po2ymo.py <infile> <outfile>")
-        sys.exit()
-    infile = open(sys.argv[1], 'rb')
-    outfile = open(sys.argv[2], 'wb')
-    po2ymo(infile, outfile)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Compile a PO catalog into a YMO resource")
+    parser.add_argument("infile", type=Path)
+    parser.add_argument("outfile", type=Path)
+    args = parser.parse_args()
+    po2ymo(args.infile, args.outfile)

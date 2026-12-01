@@ -3,6 +3,7 @@
 // Used by AudioPlaybackConnector.rc
 //
 #define IDI_AUDIOPLAYBACKCONNECTOR      1
+#define IDI_AUDIOPLAYBACKCONNECTOR_LIGHT 2
 #define IDC_STATIC                      -1
 
 // Next default values for new objects

@@ -340,3 +340,7 @@ ASALocalRun/
 healthchecksdb
 
 translate/generated
+
+# Per-user Bluetooth device preferences saved beside the executable
+AudioPlaybackConnector.json
+AudioPlaybackConnector.json.tmp

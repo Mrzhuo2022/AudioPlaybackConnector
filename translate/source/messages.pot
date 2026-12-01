@@ -17,53 +17,154 @@ msgstr ""
 "Content-Type: text/plain; charset=CHARSET\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: AudioPlaybackConnector.cpp:39
-msgid "Unsupported Operating System"
+#: BluetoothReception.cpp:145
+msgid "Restoring phone audio"
 msgstr ""
 
-#: AudioPlaybackConnector.cpp:39
-msgid ""
-"AudioPlaybackConnector is not supported on this operating system version."
+#: AudioPlaybackConnector.cpp:212
+msgid "Settings not saved. Retry save"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:313
+msgid "Settings not saved"
+msgstr ""
+
+#: BluetoothReception.cpp:126
+msgid "Ready to receive"
+msgstr ""
+
+#: BluetoothReception.cpp:131
+msgid "Waiting to reconnect"
+msgstr ""
+
+#: BluetoothReception.cpp:133
+msgid "Connecting"
+msgstr ""
+
+#: BluetoothReception.cpp:135
+msgid "Reception paused"
+msgstr ""
+
+#: BluetoothReception.cpp:135
+msgid "Waiting for phone audio to mute"
+msgstr ""
+
+#: BluetoothReception.cpp:136
+msgid "Connected"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:506 BluetoothReception.cpp:232
+msgid "Unknown error"
+msgstr ""
+
+#: BluetoothReception.cpp:322
+msgid "The operation was denied by the system"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:236
+msgid "Could not pause phone audio."
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:70
+msgid "Unavailable"
 msgstr ""
 
 #: AudioPlaybackConnector.cpp:75
+msgid "Default media output"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:81 AudioPlaybackConnector.cpp:94
 msgid "AudioPlaybackConnector"
 msgstr ""
 
-#: AudioPlaybackConnector.cpp:196
+#: AudioPlaybackConnector.cpp:81
+msgid "Could not open Windows Settings."
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:94
+msgid "Could not open Volume Mixer."
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:162 AudioPlaybackConnector.cpp:172
+#: AudioPlaybackConnector.cpp:177
+msgid "Connect phone"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:164
+msgid "Reconnect now"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:167
+msgid "No paired phone found"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:167
+msgid "Could not list Bluetooth phones"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:177
+msgid "Choose another phone"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:186
+msgid "Resume reception"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:186
+msgid "Pause reception"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:191 AudioPlaybackConnector.cpp:195
+msgid "Disconnect phone"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:199
+msgid "Saved phone"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:205
+msgid "Volume Mixer"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:206
+msgid "Sound Settings"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:207
+msgid "Bluetooth Settings"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:216
+msgid "Start with Windows"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:218
+msgid "Connect phone on startup"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:263
+msgid "Could not change the Windows startup setting."
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:211
+msgid "Exit"
+msgstr ""
+
+#: AudioPlaybackConnector.cpp:368
 msgid ""
 "All connections will be closed.\n"
 "Exit anyway?"
 msgstr ""
 
-#: AudioPlaybackConnector.cpp:201
-msgid "Reconnect on next start"
+#: AudioPlaybackConnector.cpp:433
+msgid "Unsupported Operating System"
 msgstr ""
 
-#: AudioPlaybackConnector.cpp:204 AudioPlaybackConnector.cpp:240
-msgid "Exit"
+#: AudioPlaybackConnector.cpp:433
+msgid ""
+"AudioPlaybackConnector is not supported on this operating system version."
 msgstr ""
 
-#: AudioPlaybackConnector.cpp:230
-msgid "Bluetooth Settings"
-msgstr ""
-
-#: AudioPlaybackConnector.cpp:287
-msgid "Connecting"
-msgstr ""
-
-#: AudioPlaybackConnector.cpp:322
-msgid "The request timed out"
-msgstr ""
-
-#: AudioPlaybackConnector.cpp:326
-msgid "The operation was denied by the system"
-msgstr ""
-
-#: AudioPlaybackConnector.cpp:337
-msgid "Unknown error"
-msgstr ""
-
-#: AudioPlaybackConnector.cpp:362
-msgid "Connected"
+#: AudioPlaybackConnector.cpp:501 AudioPlaybackConnector.cpp:506
+msgid "Could not start AudioPlaybackConnector"
 msgstr ""

@@ -1,7 +1,7 @@
 #pragma once
 
 // https://msdn.microsoft.com/en-us/magazine/mt763237
-std::wstring Utf8ToUtf16(std::string_view utf8)
+inline std::wstring Utf8ToUtf16(std::string_view utf8)
 {
 	if (utf8.empty())
 	{
@@ -34,7 +34,7 @@ std::wstring Utf8ToUtf16(std::string_view utf8)
 	return utf16;
 }
 
-std::string Utf16ToUtf8(std::wstring_view utf16)
+inline std::string Utf16ToUtf8(std::wstring_view utf16)
 {
 	if (utf16.empty())
 	{
@@ -71,7 +71,7 @@ std::string Utf16ToUtf8(std::wstring_view utf16)
 
 // https://docs.microsoft.com/en-us/windows/uwp/cpp-and-winrt-apis/author-coclasses#add-helper-types-and-functions
 // License: see the https://github.com/MicrosoftDocs/windows-uwp/blob/docs/LICENSE-CODE file
-auto GetModuleFsPath(HMODULE hModule)
+inline std::filesystem::path GetModuleFsPath(HMODULE hModule)
 {
 	std::wstring path(MAX_PATH, L'\0');
 	DWORD actualSize;
@@ -79,13 +79,21 @@ auto GetModuleFsPath(HMODULE hModule)
 	while (1)
 	{
 		actualSize = GetModuleFileNameW(hModule, path.data(), static_cast<DWORD>(path.size()));
+		THROW_LAST_ERROR_IF(actualSize == 0);
 
-		if (static_cast<size_t>(actualSize) + 1 > path.size())
+		if (actualSize == path.size())
 			path.resize(path.size() * 2);
 		else
 			break;
 	}
 
 	path.resize(actualSize);
-	return fs::path(path);
+	return std::filesystem::path(path);
+}
+
+inline std::wstring FormatWinrtError(const winrt::hresult_error& error)
+{
+	wchar_t code[16];
+	swprintf_s(code, L" (0x%08X)", static_cast<unsigned int>(error.code()));
+	return std::wstring(error.message()) + code;
 }

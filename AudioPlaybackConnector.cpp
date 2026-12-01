@@ -1,451 +1,580 @@
 #include "pch.h"
 #include "AudioPlaybackConnector.h"
+#include "BluetoothReception.h"
+#include "I18n.hpp"
+#include "Util.hpp"
+#include "WindowsStartup.hpp"
 
-LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
-void SetupFlyout();
-void SetupMenu();
-winrt::fire_and_forget ConnectDevice(DevicePicker, std::wstring_view);
-void SetupDevicePicker();
-void SetupSvgIcon();
-void UpdateNotifyIcon();
+using namespace winrt::Windows::Devices::Enumeration;
+using winrt::Windows::Media::Audio::AudioPlaybackConnection;
+namespace fs = std::filesystem;
 
-int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
-	_In_opt_ HINSTANCE hPrevInstance,
-	_In_ LPWSTR    lpCmdLine,
-	_In_ int       nCmdShow)
+namespace
 {
-	UNREFERENCED_PARAMETER(hPrevInstance);
-	UNREFERENCED_PARAMETER(lpCmdLine);
-	UNREFERENCED_PARAMETER(nCmdShow);
+constexpr wchar_t WindowClass[] = L"AudioPlaybackConnector";
+constexpr UINT TrayConnect = 1;
+constexpr UINT TrayPause = 2;
+constexpr UINT TrayMixer = 4;
+constexpr UINT TraySound = 5;
+constexpr UINT TraySettings = 6;
+constexpr UINT TrayAutoConnect = 7;
+constexpr UINT TrayExit = 8;
+constexpr UINT TrayRetrySave = 9;
+constexpr UINT TrayWindowsStartup = 10;
+HINSTANCE g_hInst;
+wil::unique_hicon g_trayIcon;
+NOTIFYICONDATAW g_nid = {
+	.cbSize = sizeof(g_nid),
+	.uID = 1,
+	.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP,
+	.uCallbackMessage = WM_NOTIFYICON,
+	.uVersion = NOTIFYICON_VERSION_4
+};
+NOTIFYICONIDENTIFIER g_niid = {
+	.cbSize = sizeof(g_niid),
+	.uID = 1
+};
+UINT g_taskbarCreated = 0;
+bool g_closing = false;
+bool g_trayIconRegistered = false;
+bool g_trayIconRetryActive = false;
+bool g_trayMenuTracking = false;
+bool g_trayMenuRefreshPending = false;
 
-	g_hInst = hInstance;
+void UpdateNotifyIcon(bool refreshAppearance = false);
 
-	winrt::init_apartment();
+void RefreshReceptionDisplay()
+{
+	UpdateNotifyIcon();
+	if (g_trayMenuTracking && !g_trayMenuRefreshPending)
+		g_trayMenuRefreshPending = EndMenu() != FALSE;
+}
 
-	bool supported = false;
+void ShowError(const wchar_t* title, const wchar_t* text)
+{
+	if (FAILED(TaskDialog(nullptr, g_hInst, WindowClass, title, text, TDCBF_OK_BUTTON, TD_ERROR_ICON, nullptr)))
+		MessageBoxW(nullptr, text, title, MB_OK | MB_ICONERROR);
+}
+
+std::wstring DefaultPlaybackDevice()
+{
 	try
 	{
-		using namespace winrt::Windows::Foundation::Metadata;
+		auto enumerator = winrt::create_instance<IMMDeviceEnumerator>(__uuidof(MMDeviceEnumerator));
+		winrt::com_ptr<IMMDevice> endpoint;
+		winrt::check_hresult(enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, endpoint.put()));
+		winrt::com_ptr<IPropertyStore> properties;
+		winrt::check_hresult(endpoint->OpenPropertyStore(STGM_READ, properties.put()));
+		wil::unique_prop_variant name;
+		winrt::check_hresult(properties->GetValue(PKEY_Device_FriendlyName, &name));
+		if (name.vt == VT_LPWSTR && name.pwszVal)
+			return name.pwszVal;
+	}
+	CATCH_LOG();
 
-		supported = ApiInformation::IsTypePresent(winrt::name_of<DesktopWindowXamlSource>()) &&
-			ApiInformation::IsTypePresent(winrt::name_of<AudioPlaybackConnection>());
-	}
-	catch (winrt::hresult_error const&)
+	return _(L"Unavailable");
+}
+
+std::wstring PlaybackOutputText()
+{
+	return std::wstring(_(L"Default media output")) + L" \u2014 " + DefaultPlaybackDevice();
+}
+
+void OpenSettings(HWND window, const wchar_t* uri)
+{
+	if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", uri, nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+		ShowError(_(L"AudioPlaybackConnector"), _(L"Could not open Windows Settings."));
+}
+
+void OpenVolumeMixer(HWND window)
+{
+	wchar_t directory[MAX_PATH];
+	const auto length = GetSystemDirectoryW(directory, ARRAYSIZE(directory));
+	if (length > 0 && length < ARRAYSIZE(directory))
 	{
-		supported = false;
-		LOG_CAUGHT_EXCEPTION();
+		const auto mixer = fs::path(directory) / L"SndVol.exe";
+		if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", mixer.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32)
+			return;
 	}
-	if (!supported)
+	ShowError(_(L"AudioPlaybackConnector"), _(L"Could not open Volume Mixer."));
+}
+
+std::wstring EscapeMenuText(std::wstring_view text)
+{
+	std::wstring escaped;
+	for (const auto character : text)
 	{
-		TaskDialog(nullptr, nullptr, _(L"Unsupported Operating System"), nullptr, _(L"AudioPlaybackConnector is not supported on this operating system version."), TDCBF_OK_BUTTON, TD_ERROR_ICON, nullptr);
+		escaped += character;
+		if (character == L'&')
+			escaped += L'&';
+	}
+	return escaped;
+}
+
+RECT TrayAnchor()
+{
+	RECT rect{};
+	if (FAILED(Shell_NotifyIconGetRect(&g_niid, &rect)))
+	{
+		POINT cursor{};
+		GetCursorPos(&cursor);
+		rect = { cursor.x, cursor.y, cursor.x + 1, cursor.y + 1 };
+	}
+	return rect;
+}
+
+constexpr UINT FirstPhoneCommand = 100;
+
+struct TrayMenuItems
+{
+	wil::unique_hmenu menu{ CreatePopupMenu() };
+	std::wstring preferredId;
+	const reception::MenuPhone* preferredPhone = nullptr;
+	std::vector<const reception::MenuPhone*> alternatives;
+	std::vector<reception::MenuPhone> activePhones;
+
+	UINT FirstDisconnectCommand() const
+	{
+		return FirstPhoneCommand + static_cast<UINT>(alternatives.size());
+	}
+};
+
+TrayMenuItems BuildTrayMenu(const std::vector<reception::MenuPhone>* phones)
+{
+	TrayMenuItems items;
+	THROW_LAST_ERROR_IF(!items.menu);
+	const auto menu = items.menu.get();
+	auto state = reception::GetMenuState();
+	items.preferredId = std::move(state.preferredId);
+	items.activePhones = std::move(state.activePhones);
+	const auto discoveredName = items.preferredId.empty() && phones && phones->size() == 1
+		? std::wstring_view(phones->front().name) : std::wstring_view{};
+	AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, EscapeMenuText(reception::Status(discoveredName)).c_str());
+	AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, EscapeMenuText(PlaybackOutputText()).c_str());
+	AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+
+	if (phones)
+	{
+		items.alternatives.reserve(phones->size());
+		for (const auto& phone : *phones)
+		{
+			if (items.preferredId == phone.id)
+				items.preferredPhone = &phone;
+			else
+				items.alternatives.push_back(&phone);
+		}
+	}
+	if (state.connectAction == reception::ConnectAction::Connect)
+		AppendMenuW(menu, MF_STRING, TrayConnect, _(L"Connect phone"));
+	else if (state.connectAction == reception::ConnectAction::Reconnect)
+		AppendMenuW(menu, MF_STRING, TrayConnect, _(L"Reconnect now"));
+	if (items.preferredId.empty() && items.alternatives.empty())
+	{
+		const auto message = phones ? _(L"No paired phone found") : _(L"Could not list Bluetooth phones");
+		AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, message);
+	}
+	else if (items.alternatives.size() == 1 && items.preferredId.empty())
+	{
+		AppendMenuW(menu, MF_STRING, FirstPhoneCommand, _(L"Connect phone"));
+	}
+	else if (!items.alternatives.empty())
+	{
+		AppendMenuW(menu, MF_STRING | MF_GRAYED, 0,
+			items.preferredId.empty() ? _(L"Connect phone") : _(L"Choose another phone"));
+		for (UINT index = 0; index < items.alternatives.size(); ++index)
+		{
+			const auto label = L"    " + EscapeMenuText(items.alternatives[index]->name);
+			AppendMenuW(menu, MF_STRING, FirstPhoneCommand + index, label.c_str());
+		}
+	}
+
+	if (state.paused || state.canPause)
+		AppendMenuW(menu, MF_STRING, TrayPause, state.paused ? _(L"Resume reception") : _(L"Pause reception"));
+
+	const auto firstDisconnect = items.FirstDisconnectCommand();
+	if (items.activePhones.size() == 1)
+	{
+		AppendMenuW(menu, MF_STRING, firstDisconnect, _(L"Disconnect phone"));
+	}
+	else if (!items.activePhones.empty())
+	{
+		AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, _(L"Disconnect phone"));
+		for (UINT index = 0; index < items.activePhones.size(); ++index)
+		{
+			const auto& name = items.activePhones[index].name;
+			const auto label = L"    " + EscapeMenuText(name.empty() ? _(L"Saved phone") : name);
+			AppendMenuW(menu, MF_STRING, firstDisconnect + index, label.c_str());
+		}
+	}
+
+	AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+	AppendMenuW(menu, MF_STRING, TrayMixer, _(L"Volume Mixer"));
+	AppendMenuW(menu, MF_STRING, TraySound, _(L"Sound Settings"));
+	AppendMenuW(menu, MF_STRING, TraySettings, _(L"Bluetooth Settings"));
+	AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+	AppendMenuW(menu, MF_STRING | (startup::IsEnabled() ? MF_CHECKED : MF_UNCHECKED),
+		TrayWindowsStartup, _(L"Start with Windows"));
+	AppendMenuW(menu, MF_STRING | (state.autoConnect ? MF_CHECKED : MF_UNCHECKED),
+		TrayAutoConnect, _(L"Connect phone on startup"));
+	if (reception::SettingsSaveFailed())
+		AppendMenuW(menu, MF_STRING, TrayRetrySave, _(L"Settings not saved. Retry save"));
+	AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+	AppendMenuW(menu, MF_STRING, TrayExit, _(L"Exit"));
+	return items;
+}
+
+bool HandleTrayMenuSelection(HWND window, UINT command, const TrayMenuItems& items)
+{
+	const auto firstDisconnect = items.FirstDisconnectCommand();
+	if (command >= FirstPhoneCommand && command < firstDisconnect)
+	{
+		reception::ConnectSelected(*items.alternatives[command - FirstPhoneCommand]);
+		return true;
+	}
+	if (command >= firstDisconnect && command - firstDisconnect < items.activePhones.size())
+	{
+		reception::Disconnect(items.activePhones[command - firstDisconnect].id);
+		return true;
+	}
+
+	switch (command)
+	{
+	case TrayConnect:
+		reception::ConnectSaved(items.preferredId, items.preferredPhone);
+		return true;
+	case TrayPause:
+		if (!reception::TogglePause())
+			ShowError(WindowClass, _(L"Could not pause phone audio."));
+		return true;
+	case TrayMixer:
+		OpenVolumeMixer(window);
+		break;
+	case TraySettings:
+		OpenSettings(window, L"ms-settings:bluetooth");
+		break;
+	case TraySound:
+		OpenSettings(window, L"ms-settings:sound");
+		break;
+	case TrayAutoConnect:
+		reception::ToggleAutoConnect();
+		return true;
+	case TrayWindowsStartup:
+		if (!startup::SetEnabled(!startup::IsEnabled()))
+			ShowError(WindowClass, _(L"Could not change the Windows startup setting."));
+		return true;
+	case TrayRetrySave:
+		reception::RetrySaveSettings();
+		return true;
+	case TrayExit:
+		PostMessageW(window, WM_CLOSE, 0, 0);
+		break;
+	}
+	return false;
+}
+
+winrt::fire_and_forget ShowTrayMenu(HWND window)
+{
+	try
+	{
+		static bool showing = false;
+		if (showing || g_closing)
+			co_return;
+		showing = true;
+		const auto reset = wil::scope_exit([] { showing = false; });
+
+		std::optional<std::vector<reception::MenuPhone>> phones;
+		try
+		{
+			const auto devices = co_await DeviceInformation::FindAllAsync(AudioPlaybackConnection::GetDeviceSelector());
+			if (g_closing)
+				co_return;
+			if (devices)
+			{
+				std::vector<reception::MenuPhone> discovered;
+				discovered.reserve(devices.Size());
+				for (const auto& device : devices)
+					discovered.push_back({ std::wstring(device.Id()), std::wstring(device.Name()) });
+				phones.emplace(std::move(discovered));
+			}
+		}
+		CATCH_LOG();
+		if (g_closing)
+			co_return;
+
+		const auto anchor = TrayAnchor();
+		UINT flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN;
+		SetForegroundWindow(window);
+		const HWND foreground = GetForegroundWindow();
+		while (!g_closing)
+		{
+			// The rebuilt menu already reflects changes made by its last command.
+			if (reception::ConsumeDisplayUpdate())
+				UpdateNotifyIcon();
+			const auto items = BuildTrayMenu(phones ? &*phones : nullptr);
+			g_trayMenuRefreshPending = false;
+			g_trayMenuTracking = true;
+			const UINT command = TrackPopupMenu(items.menu.get(), flags, anchor.left, anchor.top, 0, window, nullptr);
+			g_trayMenuTracking = false;
+			PostMessageW(window, WM_NULL, 0, 0);
+
+			if (g_closing)
+				co_return;
+			const bool keepOpen = command ? HandleTrayMenuSelection(window, command, items) : g_trayMenuRefreshPending;
+			const auto currentForeground = GetForegroundWindow();
+			if (!keepOpen || (currentForeground != window && currentForeground != foreground))
+				co_return;
+			// Refreshes and phone actions keep the same tray anchor without replaying the menu animation.
+			flags |= TPM_NOANIMATION;
+		}
+	}
+	CATCH_LOG();
+}
+
+void UpdateTrayIconAppearance()
+{
+	static UINT iconDpi = 0;
+	static int iconResource = 0;
+	const auto taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+	const UINT trayDpi = taskbar ? GetDpiForWindow(taskbar) : 0;
+	const UINT dpi = trayDpi ? trayDpi : GetDpiForSystem();
+	DWORD lightTheme = 0;
+	DWORD size = sizeof(lightTheme);
+	RegGetValueW(HKEY_CURRENT_USER, LR"(Software\Microsoft\Windows\CurrentVersion\Themes\Personalize)",
+		L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &lightTheme, &size);
+	const int resource = lightTheme ? IDI_AUDIOPLAYBACKCONNECTOR : IDI_AUDIOPLAYBACKCONNECTOR_LIGHT;
+	if (!g_trayIcon || iconDpi != dpi || iconResource != resource)
+	{
+		wil::unique_hicon icon;
+		if (SUCCEEDED(LoadIconWithScaleDown(g_hInst, MAKEINTRESOURCEW(resource),
+			GetSystemMetricsForDpi(SM_CXSMICON, dpi), GetSystemMetricsForDpi(SM_CYSMICON, dpi), icon.put())))
+		{
+			g_trayIcon = std::move(icon);
+			iconDpi = dpi;
+			iconResource = resource;
+		}
+	}
+	g_nid.hIcon = g_trayIcon.get();
+	if (!g_nid.hIcon)
+		g_nid.hIcon = LoadIconW(g_hInst, MAKEINTRESOURCEW(resource));
+}
+
+bool PublishTrayIcon() noexcept
+{
+	if (!g_nid.hIcon)
+		return false;
+	if (Shell_NotifyIconW(NIM_MODIFY, &g_nid))
+		return true;
+	if (!Shell_NotifyIconW(NIM_ADD, &g_nid))
+		return false;
+	g_nid.uVersion = NOTIFYICON_VERSION_4;
+	if (!Shell_NotifyIconW(NIM_SETVERSION, &g_nid))
+		g_nid.uVersion = 0;
+	return true;
+}
+
+void CancelTrayIconRetry() noexcept
+{
+	if (std::exchange(g_trayIconRetryActive, false))
+		KillTimer(g_nid.hWnd, TrayIconRetryTimer);
+}
+
+void UpdateNotifyIcon(bool refreshAppearance)
+{
+	if (g_closing || !g_nid.hWnd)
+		return;
+
+	const auto status = reception::SettingsSaveFailed() ? _(L"Settings not saved") : reception::Status();
+	const auto text = std::wstring(WindowClass) + L" \u2014 " + status;
+	wchar_t tip[ARRAYSIZE(g_nid.szTip)];
+	wcsncpy_s(tip, text.c_str(), _TRUNCATE);
+	if (!refreshAppearance && g_trayIconRegistered && wcscmp(g_nid.szTip, tip) == 0)
+		return;
+
+	wcscpy_s(g_nid.szTip, tip);
+	if (refreshAppearance || !g_nid.hIcon)
+		UpdateTrayIconAppearance();
+	g_trayIconRegistered = PublishTrayIcon();
+	if (g_trayIconRegistered)
+		CancelTrayIconRetry();
+	else if (!g_trayIconRetryActive)
+	{
+		g_trayIconRetryActive = SetTimer(g_nid.hWnd, TrayIconRetryTimer, 2000, nullptr) != 0;
+		if (!g_trayIconRetryActive)
+			LOG_LAST_ERROR();
+	}
+}
+
+void Shutdown() noexcept
+{
+	if (g_closing)
+		return;
+	g_closing = true;
+	if (g_trayMenuTracking)
+		EndMenu();
+	CancelTrayIconRetry();
+	reception::Shutdown();
+	Shell_NotifyIconW(NIM_DELETE, &g_nid);
+}
+
+LRESULT CALLBACK WndProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+{
+	try
+	{
+		switch (message)
+		{
+		case WM_SHOW_TRAY_MENU:
+			if (!g_closing)
+			{
+				UpdateNotifyIcon(true);
+				ShowTrayMenu(window);
+			}
+			return 0;
+		case WM_CLOSE:
+			if (reception::HasConnections() && MessageBoxW(window,
+				_(L"All connections will be closed.\nExit anyway?"), WindowClass, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+				return 0;
+			break;
+		case WM_DESTROY:
+			Shutdown();
+			PostQuitMessage(0);
+			return 0;
+		case WM_ENDSESSION:
+			if (wParam)
+				Shutdown();
+			return 0;
+		case WM_DISPLAYCHANGE:
+		case WM_DPICHANGED:
+		case WM_SETTINGCHANGE:
+			UpdateNotifyIcon(true);
+			break;
+		case WM_NOTIFYICON:
+			if (!g_closing)
+			{
+				switch (LOWORD(lParam))
+				{
+				case NIN_SELECT:
+				case NIN_KEYSELECT:
+				case WM_CONTEXTMENU:
+					ShowTrayMenu(window);
+					break;
+				case WM_LBUTTONUP:
+				case WM_RBUTTONUP: // Windows sends WM_CONTEXTMENU with the version 4 protocol.
+					if (g_nid.uVersion != NOTIFYICON_VERSION_4)
+						ShowTrayMenu(window);
+					break;
+				}
+			}
+			return 0;
+		case WM_CONNECT_ON_STARTUP:
+			reception::ConnectOnStartup();
+			return 0;
+		case WM_PLAYBACK_STATE_CHANGED:
+			reception::OnConnectionChanged(wParam);
+			return 0;
+		case WM_RECEPTION_CHANGED:
+			if (reception::ConsumeDisplayUpdate() && !g_closing)
+				RefreshReceptionDisplay();
+			return 0;
+		case WM_TIMER:
+			if (wParam == TrayIconRetryTimer)
+			{
+				if (g_trayIconRetryActive)
+					UpdateNotifyIcon();
+			}
+			else
+				reception::OnTimer(wParam);
+			return 0;
+		default:
+			if (g_taskbarCreated && message == g_taskbarCreated)
+				UpdateNotifyIcon(true);
+			break;
+		}
+	}
+	CATCH_LOG();
+	return DefWindowProcW(window, message, wParam, lParam);
+}
+
+int Run(HINSTANCE instance)
+{
+	winrt::init_apartment(winrt::apartment_type::single_threaded);
+	const auto apartment = wil::scope_exit([] { winrt::uninit_apartment(); });
+
+	if (!winrt::Windows::Foundation::Metadata::ApiInformation::IsTypePresent(winrt::name_of<AudioPlaybackConnection>()))
+	{
+		ShowError(_(L"Unsupported Operating System"), _(L"AudioPlaybackConnector is not supported on this operating system version."));
 		return EXIT_FAILURE;
 	}
 
-	WNDCLASSEXW wcex = {
-		.cbSize = sizeof(wcex),
+	wil::unique_handle mutex(CreateMutexW(nullptr, FALSE, LR"(Local\AudioPlaybackConnector.Tray)"));
+	THROW_LAST_ERROR_IF(!mutex);
+	if (GetLastError() == ERROR_ALREADY_EXISTS)
+	{
+		if (const auto existingWindow = FindWindowW(WindowClass, WindowClass))
+		{
+			DWORD processId = 0;
+			GetWindowThreadProcessId(existingWindow, &processId);
+			if (processId)
+				AllowSetForegroundWindow(processId);
+			PostMessageW(existingWindow, WM_SHOW_TRAY_MENU, 0, 0);
+		}
+		return EXIT_SUCCESS;
+	}
+
+	WNDCLASSEXW windowClass = {
+		.cbSize = sizeof(windowClass),
 		.lpfnWndProc = WndProc,
-		.hInstance = hInstance,
-		.hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_AUDIOPLAYBACKCONNECTOR)),
+		.hInstance = instance,
+		.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(IDI_AUDIOPLAYBACKCONNECTOR)),
 		.hCursor = LoadCursorW(nullptr, IDC_ARROW),
-		.lpszClassName = L"AudioPlaybackConnector",
-		.hIconSm = wcex.hIcon
+		.hbrBackground = GetSysColorBrush(COLOR_BTNFACE),
+		.lpszClassName = WindowClass
 	};
+	THROW_LAST_ERROR_IF(!RegisterClassExW(&windowClass));
+	const auto window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, WindowClass, WindowClass, WS_POPUP,
+		0, 0, 1, 1, nullptr, nullptr, instance, nullptr);
+	THROW_LAST_ERROR_IF_NULL(window);
+	const auto destroyWindow = wil::scope_exit([window] {
+		if (IsWindow(window))
+			DestroyWindow(window);
+	});
 
-	RegisterClassExW(&wcex);
-
-	// When parent window size is 0x0 or invisible, the dpi scale of menu is incorrect. Here we set window size to 1x1 and use WS_EX_LAYERED to make window looks like invisible.
-	g_hWnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOPMOST, L"AudioPlaybackConnector", nullptr, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hInstance, nullptr);
-	FAIL_FAST_LAST_ERROR_IF_NULL(g_hWnd);
-	FAIL_FAST_IF_WIN32_BOOL_FALSE(SetLayeredWindowAttributes(g_hWnd, 0, 0, LWA_ALPHA));
-
-	DesktopWindowXamlSource desktopSource;
-	auto desktopSourceNative2 = desktopSource.as<IDesktopWindowXamlSourceNative2>();
-	winrt::check_hresult(desktopSourceNative2->AttachToWindow(g_hWnd));
-	winrt::check_hresult(desktopSourceNative2->get_WindowHandle(&g_hWndXaml));
-
-	g_xamlCanvas = Canvas();
-	desktopSource.Content(g_xamlCanvas);
-
-	LoadSettings();
-	SetupFlyout();
-	SetupMenu();
-	SetupDevicePicker();
-	SetupSvgIcon();
-
-	g_nid.hWnd = g_niid.hWnd = g_hWnd;
-	wcscpy_s(g_nid.szTip, _(L"AudioPlaybackConnector"));
+	reception::Initialize(window);
+	THROW_IF_WIN32_BOOL_FALSE(SetLayeredWindowAttributes(window, 0, 0, LWA_ALPHA));
+	ShowWindow(window, SW_SHOWNOACTIVATE);
+	g_nid.hWnd = g_niid.hWnd = window;
+	g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 	UpdateNotifyIcon();
+	PostMessageW(window, WM_CONNECT_ON_STARTUP, 0, 0);
 
-	WM_TASKBAR_CREATED = RegisterWindowMessageW(L"TaskbarCreated");
-	LOG_LAST_ERROR_IF(WM_TASKBAR_CREATED == 0);
-
-	PostMessageW(g_hWnd, WM_CONNECTDEVICE, 0, 0);
-
-	MSG msg;
-	while (GetMessageW(&msg, nullptr, 0, 0))
+	MSG message{};
+	BOOL result;
+	while ((result = GetMessageW(&message, nullptr, 0, 0)) > 0)
 	{
-		BOOL processed = FALSE;
-		winrt::check_hresult(desktopSourceNative2->PreTranslateMessage(&msg, &processed));
-		if (!processed)
-		{
-			TranslateMessage(&msg);
-			DispatchMessageW(&msg);
-		}
+		TranslateMessage(&message);
+		DispatchMessageW(&message);
 	}
-
-	return static_cast<int>(msg.wParam);
+	THROW_LAST_ERROR_IF(result == -1);
+	return static_cast<int>(message.wParam);
+}
 }
 
-LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
+int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int)
 {
-	switch (message)
-	{
-	case WM_DESTROY:
-		for (const auto& connection : g_audioPlaybackConnections)
-		{
-			connection.second.second.Close();
-			g_devicePicker.SetDisplayStatus(connection.second.first, {}, DevicePickerDisplayStatusOptions::None);
-		}
-		if (g_reconnect)
-		{
-			SaveSettings();
-			g_audioPlaybackConnections.clear();
-		}
-		else
-		{
-			g_audioPlaybackConnections.clear();
-			SaveSettings();
-		}
-		Shell_NotifyIconW(NIM_DELETE, &g_nid);
-		PostQuitMessage(0);
-		break;
-	case WM_SETTINGCHANGE:
-		if (lParam && CompareStringOrdinal(reinterpret_cast<LPCWCH>(lParam), -1, L"ImmersiveColorSet", -1, TRUE) == CSTR_EQUAL)
-		{
-			UpdateNotifyIcon();
-		}
-		break;
-	case WM_NOTIFYICON:
-		switch (LOWORD(lParam))
-		{
-		case NIN_SELECT:
-		case NIN_KEYSELECT:
-		{
-			using namespace winrt::Windows::UI::Popups;
-
-			RECT iconRect;
-			auto hr = Shell_NotifyIconGetRect(&g_niid, &iconRect);
-			if (FAILED(hr))
-			{
-				LOG_HR(hr);
-				break;
-			}
-
-			auto dpi = GetDpiForWindow(hWnd);
-			Rect rect = {
-				static_cast<float>(iconRect.left * USER_DEFAULT_SCREEN_DPI / dpi),
-				static_cast<float>(iconRect.top * USER_DEFAULT_SCREEN_DPI / dpi),
-				static_cast<float>((iconRect.right - iconRect.left) * USER_DEFAULT_SCREEN_DPI / dpi),
-				static_cast<float>((iconRect.bottom - iconRect.top) * USER_DEFAULT_SCREEN_DPI / dpi)
-			};
-
-			SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), SWP_HIDEWINDOW);
-			SetForegroundWindow(hWnd);
-			g_devicePicker.Show(rect, Placement::Above);
-		}
-		break;
-		case WM_RBUTTONUP: // Menu activated by mouse click
-			g_menuFocusState = FocusState::Pointer;
-			break;
-		case WM_CONTEXTMENU:
-		{
-			if (g_menuFocusState == FocusState::Unfocused)
-				g_menuFocusState = FocusState::Keyboard;
-
-			auto dpi = GetDpiForWindow(hWnd);
-			Point point = {
-				static_cast<float>(GET_X_LPARAM(wParam) * USER_DEFAULT_SCREEN_DPI / dpi),
-				static_cast<float>(GET_Y_LPARAM(wParam) * USER_DEFAULT_SCREEN_DPI / dpi)
-			};
-
-			SetWindowPos(g_hWndXaml, 0, 0, 0, 0, 0, SWP_NOZORDER | SWP_SHOWWINDOW);
-			SetWindowPos(g_hWnd, HWND_TOPMOST, 0, 0, 1, 1, SWP_SHOWWINDOW);
-			SetForegroundWindow(hWnd);
-
-			g_xamlMenu.ShowAt(g_xamlCanvas, point);
-		}
-		break;
-		}
-		break;
-	case WM_CONNECTDEVICE:
-		if (g_reconnect)
-		{
-			for (const auto& i : g_lastDevices)
-			{
-				ConnectDevice(g_devicePicker, i);
-			}
-			g_lastDevices.clear();
-		}
-		break;
-	default:
-		if (WM_TASKBAR_CREATED && message == WM_TASKBAR_CREATED)
-		{
-			UpdateNotifyIcon();
-		}
-		return DefWindowProcW(hWnd, message, wParam, lParam);
-	}
-	return 0;
-}
-
-void SetupFlyout()
-{
-	TextBlock textBlock;
-	textBlock.Text(_(L"All connections will be closed.\nExit anyway?"));
-	textBlock.Margin({ 0, 0, 0, 12 });
-
-	static CheckBox checkbox;
-	checkbox.IsChecked(g_reconnect);
-	checkbox.Content(winrt::box_value(_(L"Reconnect on next start")));
-
-	Button button;
-	button.Content(winrt::box_value(_(L"Exit")));
-	button.HorizontalAlignment(HorizontalAlignment::Right);
-	button.Click([](const auto&, const auto&) {
-		g_reconnect = checkbox.IsChecked().Value();
-		PostMessageW(g_hWnd, WM_CLOSE, 0, 0);
-	});
-
-	StackPanel stackPanel;
-	stackPanel.Children().Append(textBlock);
-	stackPanel.Children().Append(checkbox);
-	stackPanel.Children().Append(button);
-
-	Flyout flyout;
-	flyout.ShouldConstrainToRootBounds(false);
-	flyout.Content(stackPanel);
-
-	g_xamlFlyout = flyout;
-}
-
-void SetupMenu()
-{
-	// https://docs.microsoft.com/en-us/windows/uwp/design/style/segoe-ui-symbol-font
-	FontIcon settingsIcon;
-	settingsIcon.Glyph(L"\xE713");
-
-	MenuFlyoutItem settingsItem;
-	settingsItem.Text(_(L"Bluetooth Settings"));
-	settingsItem.Icon(settingsIcon);
-	settingsItem.Click([](const auto&, const auto&) {
-		winrt::Windows::System::Launcher::LaunchUriAsync(Uri(L"ms-settings:bluetooth"));
-	});
-
-	FontIcon closeIcon;
-	closeIcon.Glyph(L"\xE8BB");
-
-	MenuFlyoutItem exitItem;
-	exitItem.Text(_(L"Exit"));
-	exitItem.Icon(closeIcon);
-	exitItem.Click([](const auto&, const auto&) {
-		if (g_audioPlaybackConnections.size() == 0)
-		{
-			PostMessageW(g_hWnd, WM_CLOSE, 0, 0);
-			return;
-		}
-
-		RECT iconRect;
-		auto hr = Shell_NotifyIconGetRect(&g_niid, &iconRect);
-		if (FAILED(hr))
-		{
-			LOG_HR(hr);
-			return;
-		}
-
-		auto dpi = GetDpiForWindow(g_hWnd);
-
-		SetWindowPos(g_hWnd, HWND_TOPMOST, iconRect.left, iconRect.top, 0, 0, SWP_HIDEWINDOW);
-		g_xamlCanvas.Width(static_cast<float>((iconRect.right - iconRect.left) * USER_DEFAULT_SCREEN_DPI / dpi));
-		g_xamlCanvas.Height(static_cast<float>((iconRect.bottom - iconRect.top) * USER_DEFAULT_SCREEN_DPI / dpi));
-
-		g_xamlFlyout.ShowAt(g_xamlCanvas);
-	});
-
-	MenuFlyout menu;
-	menu.Items().Append(settingsItem);
-	menu.Items().Append(exitItem);
-	menu.Opened([](const auto& sender, const auto&) {
-		auto menuItems = sender.as<MenuFlyout>().Items();
-		auto itemsCount = menuItems.Size();
-		if (itemsCount > 0)
-		{
-			menuItems.GetAt(itemsCount - 1).Focus(g_menuFocusState);
-		}
-		g_menuFocusState = FocusState::Unfocused;
-	});
-	menu.Closed([](const auto&, const auto&) {
-		ShowWindow(g_hWnd, SW_HIDE);
-	});
-
-	g_xamlMenu = menu;
-}
-
-winrt::fire_and_forget ConnectDevice(DevicePicker picker, DeviceInformation device)
-{
-	picker.SetDisplayStatus(device, _(L"Connecting"), DevicePickerDisplayStatusOptions::ShowProgress | DevicePickerDisplayStatusOptions::ShowDisconnectButton);
-
-	bool success = false;
-	std::wstring errorMessage;
-
+	g_hInst = instance;
 	try
 	{
-		auto connection = AudioPlaybackConnection::TryCreateFromId(device.Id());
-		if (connection)
-		{
-			g_audioPlaybackConnections.emplace(device.Id(), std::pair(device, connection));
-
-			connection.StateChanged([](const auto& sender, const auto&) {
-				if (sender.State() == AudioPlaybackConnectionState::Closed)
-				{
-					auto it = g_audioPlaybackConnections.find(std::wstring(sender.DeviceId()));
-					if (it != g_audioPlaybackConnections.end())
-					{
-						g_devicePicker.SetDisplayStatus(it->second.first, {}, DevicePickerDisplayStatusOptions::None);
-						g_audioPlaybackConnections.erase(it);
-					}
-					sender.Close();
-				}
-			});
-
-			co_await connection.StartAsync();
-			auto result = co_await connection.OpenAsync();
-
-			switch (result.Status())
-			{
-			case AudioPlaybackConnectionOpenResultStatus::Success:
-				success = true;
-				break;
-			case AudioPlaybackConnectionOpenResultStatus::RequestTimedOut:
-				success = false;
-				errorMessage = _(L"The request timed out");
-				break;
-			case AudioPlaybackConnectionOpenResultStatus::DeniedBySystem:
-				success = false;
-				errorMessage = _(L"The operation was denied by the system");
-				break;
-			case AudioPlaybackConnectionOpenResultStatus::UnknownFailure:
-				success = false;
-				winrt::throw_hresult(result.ExtendedError());
-				break;
-			}
-		}
-		else
-		{
-			success = false;
-			errorMessage = _(L"Unknown error");
-		}
+		LoadTranslateData(instance);
+		return Run(instance);
 	}
-	catch (winrt::hresult_error const& ex)
+	catch (const winrt::hresult_error& error)
 	{
-		success = false;
-		errorMessage.resize(64);
-		while (1)
-		{
-			auto result = swprintf(errorMessage.data(), errorMessage.size(), L"%s (0x%08X)", ex.message().c_str(), static_cast<uint32_t>(ex.code()));
-			if (result < 0)
-			{
-				errorMessage.resize(errorMessage.size() * 2);
-			}
-			else
-			{
-				errorMessage.resize(result);
-				break;
-			}
-		}
 		LOG_CAUGHT_EXCEPTION();
+		ShowError(_(L"Could not start AudioPlaybackConnector"), FormatWinrtError(error).c_str());
 	}
-
-	if (success)
+	catch (...)
 	{
-		picker.SetDisplayStatus(device, _(L"Connected"), DevicePickerDisplayStatusOptions::ShowDisconnectButton);
+		LOG_CAUGHT_EXCEPTION();
+		ShowError(_(L"Could not start AudioPlaybackConnector"), _(L"Unknown error"));
 	}
-	else
-	{
-		auto it = g_audioPlaybackConnections.find(std::wstring(device.Id()));
-		if (it != g_audioPlaybackConnections.end())
-		{
-			it->second.second.Close();
-			g_audioPlaybackConnections.erase(it);
-		}
-		picker.SetDisplayStatus(device, errorMessage, DevicePickerDisplayStatusOptions::ShowRetryButton);
-	}
-}
-
-winrt::fire_and_forget ConnectDevice(DevicePicker picker, std::wstring_view deviceId)
-{
-	auto device = co_await DeviceInformation::CreateFromIdAsync(deviceId);
-	ConnectDevice(picker, device);
-}
-
-void SetupDevicePicker()
-{
-	g_devicePicker = DevicePicker();
-	winrt::check_hresult(g_devicePicker.as<IInitializeWithWindow>()->Initialize(g_hWnd));
-
-	g_devicePicker.Filter().SupportedDeviceSelectors().Append(AudioPlaybackConnection::GetDeviceSelector());
-	g_devicePicker.DevicePickerDismissed([](const auto&, const auto&) {
-		SetWindowPos(g_hWnd, nullptr, 0, 0, 0, 0, SWP_NOZORDER | SWP_HIDEWINDOW);
-	});
-	g_devicePicker.DeviceSelected([](const auto& sender, const auto& args) {
-		ConnectDevice(sender, args.SelectedDevice());
-	});
-	g_devicePicker.DisconnectButtonClicked([](const auto& sender, const auto& args) {
-		auto device = args.Device();
-		auto it = g_audioPlaybackConnections.find(std::wstring(device.Id()));
-		if (it != g_audioPlaybackConnections.end())
-		{
-			it->second.second.Close();
-			g_audioPlaybackConnections.erase(it);
-		}
-		sender.SetDisplayStatus(device, {}, DevicePickerDisplayStatusOptions::None);
-	});
-}
-
-void SetupSvgIcon()
-{
-	auto hRes = FindResourceW(g_hInst, MAKEINTRESOURCEW(1), L"SVG");
-	FAIL_FAST_LAST_ERROR_IF_NULL(hRes);
-
-	auto size = SizeofResource(g_hInst, hRes);
-	FAIL_FAST_LAST_ERROR_IF(size == 0);
-
-	auto hResData = LoadResource(g_hInst, hRes);
-	FAIL_FAST_LAST_ERROR_IF_NULL(hResData);
-
-	auto svgData = reinterpret_cast<const char*>(LockResource(hResData));
-	FAIL_FAST_IF_NULL_ALLOC(svgData);
-
-	const std::string_view svg(svgData, size);
-	const int width = GetSystemMetrics(SM_CXSMICON), height = GetSystemMetrics(SM_CYSMICON);
-
-	g_hIconLight = SvgTohIcon(svg, width, height, { 0, 0, 0, 1 });
-	g_hIconDark = SvgTohIcon(svg, width, height, { 1, 1, 1, 1 });
-}
-
-void UpdateNotifyIcon()
-{
-	DWORD value = 0, cbValue = sizeof(value);
-	LOG_IF_WIN32_ERROR(RegGetValueW(HKEY_CURRENT_USER, LR"(Software\Microsoft\Windows\CurrentVersion\Themes\Personalize)", L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &value, &cbValue));
-	g_nid.hIcon = value != 0 ? g_hIconLight : g_hIconDark;
-
-	if (!Shell_NotifyIconW(NIM_MODIFY, &g_nid))
-	{
-		if (Shell_NotifyIconW(NIM_ADD, &g_nid))
-		{
-			FAIL_FAST_IF_WIN32_BOOL_FALSE(Shell_NotifyIconW(NIM_SETVERSION, &g_nid));
-		}
-		else
-		{
-			LOG_LAST_ERROR();
-		}
-	}
+	return EXIT_FAILURE;
 }

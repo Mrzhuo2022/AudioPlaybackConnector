@@ -31,6 +31,7 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
 IDI_AUDIOPLAYBACKCONNECTOR ICON                    "AudioPlaybackConnector.ico"
+IDI_AUDIOPLAYBACKCONNECTOR_LIGHT ICON              "AudioPlaybackConnector.Light.ico"
 
 
 #ifdef APSTUDIO_INVOKED
@@ -102,13 +103,6 @@ BEGIN
     END
 END
 
-
-/////////////////////////////////////////////////////////////////////////////
-//
-// SVG
-//
-
-1                       SVG                     "AudioPlaybackConnector.svg"
 
 #endif    // Neutral resources
 /////////////////////////////////////////////////////////////////////////////

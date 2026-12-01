@@ -16,13 +16,20 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shobjidl_core.h>
-#include <d2d1_3.h>
-#include <shlwapi.h>
+#include <mmdeviceapi.h>
+#include <audiopolicy.h>
+#include <functiondiscoverykeys_devpkey.h>
 
 // C++ RunTime Header Files
 #include <cstdlib>
 #include <cstdint>
+#include <cstring>
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <span>
 #include <unordered_map>
+#include <vector>
 #include <filesystem>
 
 // wil
@@ -44,11 +51,5 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.Metadata.h>
 #include <winrt/Windows.Media.Audio.h>
-#include <winrt/Windows.System.h>
-#include <winrt/Windows.UI.Xaml.Controls.h>
-#include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
-#include <winrt/Windows.UI.Xaml.Hosting.h>
-#include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
-#include <winrt/Windows.UI.Xaml.Markup.h>
 
 #endif //PCH_H

@@ -15,22 +15,143 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"X-Generator: Poedit 2.3.1\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
+"X-Generator: Poedit 2.3.1\n"
 
-#: AudioPlaybackConnector.cpp:39
-msgid "Unsupported Operating System"
-msgstr "不支持的操作系统"
+#: BluetoothReception.cpp:145
+msgid "Restoring phone audio"
+msgstr "正在恢复手机音频"
 
-#: AudioPlaybackConnector.cpp:39
-msgid "AudioPlaybackConnector is not supported on this operating system version."
-msgstr "此操作系统版本不支持 AudioPlaybackConnector。"
+#: AudioPlaybackConnector.cpp:212
+msgid "Settings not saved. Retry save"
+msgstr "设置未保存，点击重试"
+
+#: AudioPlaybackConnector.cpp:313
+msgid "Settings not saved"
+msgstr "设置未保存"
+
+#: BluetoothReception.cpp:126
+msgid "Ready to receive"
+msgstr "等待连接手机"
+
+#: BluetoothReception.cpp:131
+msgid "Waiting to reconnect"
+msgstr "等待自动重连"
+
+#: BluetoothReception.cpp:133
+msgid "Connecting"
+msgstr "正在连接"
+
+#: BluetoothReception.cpp:135
+msgid "Reception paused"
+msgstr "已暂停接收"
+
+#: BluetoothReception.cpp:135
+msgid "Waiting for phone audio to mute"
+msgstr "暂停接收中，等待手机音频"
+
+#: BluetoothReception.cpp:136
+msgid "Connected"
+msgstr "已连接"
+
+#: AudioPlaybackConnector.cpp:506 BluetoothReception.cpp:232
+msgid "Unknown error"
+msgstr "未知错误"
+
+#: BluetoothReception.cpp:322
+msgid "The operation was denied by the system"
+msgstr "操作被系统拒绝"
+
+#: AudioPlaybackConnector.cpp:236
+msgid "Could not pause phone audio."
+msgstr "无法暂停接收手机音频。"
+
+#: AudioPlaybackConnector.cpp:70
+msgid "Unavailable"
+msgstr "不可用"
 
 #: AudioPlaybackConnector.cpp:75
+msgid "Default media output"
+msgstr "默认媒体输出"
+
+#: AudioPlaybackConnector.cpp:81 AudioPlaybackConnector.cpp:94
 msgid "AudioPlaybackConnector"
 msgstr ""
 
-#: AudioPlaybackConnector.cpp:196
+#: AudioPlaybackConnector.cpp:81
+msgid "Could not open Windows Settings."
+msgstr "无法打开 Windows 设置。"
+
+#: AudioPlaybackConnector.cpp:94
+msgid "Could not open Volume Mixer."
+msgstr "无法打开音量混合器。"
+
+#: AudioPlaybackConnector.cpp:162 AudioPlaybackConnector.cpp:172
+#: AudioPlaybackConnector.cpp:177
+msgid "Connect phone"
+msgstr "连接手机"
+
+#: AudioPlaybackConnector.cpp:164
+msgid "Reconnect now"
+msgstr "立即重连"
+
+#: AudioPlaybackConnector.cpp:167
+msgid "No paired phone found"
+msgstr "未找到已配对的手机"
+
+#: AudioPlaybackConnector.cpp:167
+msgid "Could not list Bluetooth phones"
+msgstr "无法获取蓝牙手机列表"
+
+#: AudioPlaybackConnector.cpp:177
+msgid "Choose another phone"
+msgstr "选择其他手机"
+
+#: AudioPlaybackConnector.cpp:186
+msgid "Resume reception"
+msgstr "恢复接收"
+
+#: AudioPlaybackConnector.cpp:186
+msgid "Pause reception"
+msgstr "暂停接收"
+
+#: AudioPlaybackConnector.cpp:191 AudioPlaybackConnector.cpp:195
+msgid "Disconnect phone"
+msgstr "断开手机"
+
+#: AudioPlaybackConnector.cpp:199
+msgid "Saved phone"
+msgstr "已保存的手机"
+
+#: AudioPlaybackConnector.cpp:205
+msgid "Volume Mixer"
+msgstr "音量混合器"
+
+#: AudioPlaybackConnector.cpp:206
+msgid "Sound Settings"
+msgstr "声音设置"
+
+#: AudioPlaybackConnector.cpp:207
+msgid "Bluetooth Settings"
+msgstr "蓝牙设置"
+
+#: AudioPlaybackConnector.cpp:216
+msgid "Start with Windows"
+msgstr "开机自启"
+
+#: AudioPlaybackConnector.cpp:218
+msgid "Connect phone on startup"
+msgstr "启动时自动连接手机"
+
+#: AudioPlaybackConnector.cpp:263
+msgid "Could not change the Windows startup setting."
+msgstr "无法更改开机自启设置。"
+
+#: AudioPlaybackConnector.cpp:211
+msgid "Exit"
+msgstr "退出"
+
+#: AudioPlaybackConnector.cpp:368
 msgid ""
 "All connections will be closed.\n"
 "Exit anyway?"
@@ -38,34 +159,15 @@ msgstr ""
 "所有连接都将关闭。\n"
 "仍然要退出吗？"
 
-#: AudioPlaybackConnector.cpp:201
-msgid "Reconnect on next start"
-msgstr "下次启动时重新连接"
+#: AudioPlaybackConnector.cpp:433
+msgid "Unsupported Operating System"
+msgstr "不支持的操作系统"
 
-#: AudioPlaybackConnector.cpp:204 AudioPlaybackConnector.cpp:240
-msgid "Exit"
-msgstr "退出"
+#: AudioPlaybackConnector.cpp:433
+msgid ""
+"AudioPlaybackConnector is not supported on this operating system version."
+msgstr "此操作系统版本不支持 AudioPlaybackConnector。"
 
-#: AudioPlaybackConnector.cpp:230
-msgid "Bluetooth Settings"
-msgstr "蓝牙设置"
-
-#: AudioPlaybackConnector.cpp:287
-msgid "Connecting"
-msgstr "正在连接"
-
-#: AudioPlaybackConnector.cpp:322
-msgid "The request timed out"
-msgstr "请求超时"
-
-#: AudioPlaybackConnector.cpp:326
-msgid "The operation was denied by the system"
-msgstr "操作被系统拒绝"
-
-#: AudioPlaybackConnector.cpp:337
-msgid "Unknown error"
-msgstr "未知错误"
-
-#: AudioPlaybackConnector.cpp:362
-msgid "Connected"
-msgstr "已连接"
+#: AudioPlaybackConnector.cpp:501 AudioPlaybackConnector.cpp:506
+msgid "Could not start AudioPlaybackConnector"
+msgstr "无法启动 AudioPlaybackConnector"
